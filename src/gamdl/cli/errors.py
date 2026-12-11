@@ -31,6 +31,8 @@ from gamdl.media.exceptions import (
     UnsupportedMediaError,
 )
 
+UNAVAILABLE_STREAM = "Requested codec or stream unavailable"
+
 
 @dataclass(frozen=True)
 class FailureTraceback:
@@ -80,7 +82,7 @@ def short_error(error: Exception) -> tuple[str, bool]:
         ):
             if str(error).startswith(prefix):
                 return str(error), True
-        return "Requested codec or stream unavailable", True
+        return UNAVAILABLE_STREAM, True
     if isinstance(error, UnsupportedMediaError):
         return "Unsupported or unavailable media", True
     if isinstance(error, AppleStoreError):

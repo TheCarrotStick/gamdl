@@ -6,8 +6,10 @@ from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, TypeVar
 
+from gamdl.api.constants import APPLE_MUSIC_URL
 from gamdl.api.exceptions import GamdlApiResponseError
 
+from ..exceptions import GamdlError
 from .cache import InstanceCache
 from .exceptions import (
     GamdlMediaError,
@@ -32,6 +34,18 @@ def _first_resource(payload: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(values, list) or not values:
         raise GamdlMediaError("Apple Music returned no media metadata")
     return values[0]
+
+
+# Apple Music web link segments per resource type (see media.url patterns).
+_URL_PATH_TYPES = {
+    "songs": "song",
+    "music-videos": "music-video",
+    "uploaded-videos": "post",
+}
+_LIBRARY_PATH_TYPES = {
+    "library-songs": "songs",
+    "library-music-videos": "music-videos",
+}
 
 
 class Media:
@@ -247,9 +261,46 @@ class Media:
             )
             if entries and isinstance(entries[0].get("id"), str):
                 return entries[0]["id"]
+            # Memoized so repeated catalog-id lookups (upload checks, link
+            # rendering) never re-run the fallback's network attempts; only
+            # the raised no-equivalent failure itself goes uncached.
+            fallback = await self._load(
+                "unmatched_catalog_id", self._unmatched_library_catalog_id
+            )
+            if fallback is not None:
+                return fallback
             raise GamdlMediaError("This library resource has no catalog equivalent")
 
         return await self._load("catalog_id", load)
+
+    async def _unmatched_library_catalog_id(self) -> str | None:
+        """Best-effort catalog match for library items lacking a catalog link.
+
+        Subclasses may resolve identifiers carried by playback metadata (for
+        example an ISRC) into a unique catalog resource. ``None`` keeps the
+        item unmatched.
+        """
+        return None
+
+    async def web_link(self, storefront: str) -> str:
+        """Best-effort Apple Music link for this item.
+
+        Library items prefer their catalog counterpart, which opens in a
+        browser for anyone. Items with no catalog equivalent fall back to
+        their library link: it resolves only inside the owner's session,
+        but ``gamdl rip`` accepts it as a direct retry input.
+        """
+        kind = _URL_PATH_TYPES[self.resource_type]
+        if not self.is_library:
+            return f"{APPLE_MUSIC_URL}/{storefront}/{kind}/{self.id}"
+        try:
+            catalog_id = await self._catalog_id()
+        except GamdlError:
+            return (
+                f"{APPLE_MUSIC_URL}/library/"
+                f"{_LIBRARY_PATH_TYPES[self.library_type]}/{self.id}"
+            )
+        return f"{APPLE_MUSIC_URL}/{storefront}/{kind}/{catalog_id}"
 
     async def get_cover(self, *, cache: CoverCache | None = None) -> Cover | None:
         """Return lazy artwork with the media's cache or a caller override.
