@@ -44,13 +44,12 @@ from gamdl.media.constants import (
 )
 
 from ..errors import (
+    UNAVAILABLE_STREAM,
     FailureTraceback,
     capture_failure_traceback,
     print_failure_tracebacks,
 )
-from ..errors import (
-    short_error as _short_error,
-)
+from ..errors import short_error as _short_error
 from ..options import TAG_NAMES
 from ..output import console as output_console
 from ..output_setup import resolve_output_directory
@@ -81,6 +80,43 @@ class _Failure:
     exception_type: str
     expected: bool
     traceback: str | None
+
+
+class _UnavailableLinks:
+    """Append-only log of Apple Music links for unavailable streams."""
+
+    def __init__(self, path: str | None) -> None:
+        self.path = Path(path).expanduser() if path else None
+        self.written = 0
+        self._seen: set[str] | None = None
+
+    async def add(self, media: Media, storefront: str) -> None:
+        """Record one link; logging problems never mask the download error."""
+        if self.path is None:
+            return
+        try:
+            link = await media.web_link(storefront)
+        except Exception:  # noqa: BLE001 - the side log is best-effort
+            return
+        if self._seen is None:
+            self._seen = self._previous()
+        if link in self._seen:
+            return
+        self._seen.add(link)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self.path.open("a", encoding="utf-8") as handle:
+            handle.write(f"{link}\n")
+        self.written += 1
+
+    def _previous(self) -> set[str]:
+        """Links recorded by earlier runs, so repeated runs stay deduplicated."""
+        if not self.path.exists():
+            return set()
+        try:
+            text = self.path.read_text(encoding="utf-8")
+        except OSError:
+            return set()
+        return {line.strip() for line in text.splitlines() if line.strip()}
 
 
 def _print_failures(console, failures: list[_Failure]) -> None:
@@ -225,6 +261,7 @@ async def run_rip(options: RipOptions) -> int:
     found = 0
     pending: set[asyncio.Task] = set()
     failures: list[_Failure] = []
+    unavailable_links = _UnavailableLinks(options.unavailable_log)
 
     def record_failure(label: str, error: Exception) -> None:
         message, expected = _short_error(error)
@@ -558,6 +595,8 @@ async def run_rip(options: RipOptions) -> int:
                         message, _ = _short_error(error)
                         counts["failed"] += 1
                         progress.finish(occurrence, title, "failed", message)
+                        if message == UNAVAILABLE_STREAM:
+                            await unavailable_links.add(media, api.storefront)
                         if options.fail_fast:
                             stop = _StopRip()
                             request_stop(stop)
@@ -831,4 +870,10 @@ async def run_rip(options: RipOptions) -> int:
         f"finalization failures ({found} discovered)"
     )
     _print_failures(console, failures)
+    if unavailable_links.written:
+        written = unavailable_links.written
+        console.print(
+            f"[green]•[/green] Logged {written} unavailable-stream "
+            f"link{'' if written == 1 else 's'} to {unavailable_links.path}"
+        )
     return 1 if counts["failed"] or counts["finalization_failed"] else 0

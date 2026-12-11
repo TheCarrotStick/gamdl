@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import tempfile
 import unittest
 from io import StringIO
 from pathlib import Path
@@ -110,6 +111,7 @@ class CliRunnerTests(unittest.IsolatedAsyncioTestCase):
         urls=None,
         fail_source=None,
         unavailable_error=None,
+        unavailable_log=None,
     ):
         songs = []
         playlist = Playlist("playlist-id", api=self.api)
@@ -180,6 +182,7 @@ class CliRunnerTests(unittest.IsolatedAsyncioTestCase):
             concurrent_downloads=2,
             fail_fast=fail_fast,
             no_tracebacks=no_tracebacks,
+            unavailable_log=unavailable_log,
         )
         with (
             patch(
@@ -294,6 +297,49 @@ class CliRunnerTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertNotIn("Traceback", output)
         self.assertNotIn("review before sharing", output)
+
+    async def test_unavailable_log_records_links_for_stream_failures(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "missing.log"
+            code, _, _ = await self._execute(fail_on="1001", unavailable_log=str(path))
+            self.assertEqual(code, 1)
+            # Only the failed track is recorded, as its catalog link.
+            self.assertEqual(
+                path.read_text(encoding="utf-8"),
+                "https://music.apple.com/br/song/1001\n",
+            )
+            # A repeated run must not append the same link twice.
+            await self._execute(fail_on="1001", unavailable_log=str(path))
+            self.assertEqual(
+                path.read_text(encoding="utf-8"),
+                "https://music.apple.com/br/song/1001\n",
+            )
+
+    async def test_unavailable_log_ignores_successes_and_other_failures(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "missing.log"
+            await self._execute(
+                fail_on="1001",
+                unexpected_failure=True,
+                unavailable_log=str(path),
+            )
+            self.assertFalse(path.exists())
+
+    async def test_unavailable_log_summarizes_after_the_failure_report(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "missing.log"
+            buffer = StringIO()
+            with patch(
+                "gamdl.cli.commands.runner.output_console",
+                return_value=Console(file=buffer, force_terminal=False),
+            ):
+                await self._execute(fail_on="1001", unavailable_log=str(path))
+            output = buffer.getvalue()
+            self.assertIn("Errors (1):", output)
+            self.assertLess(
+                output.index("Errors (1):"), output.index("unavailable-stream")
+            )
+            self.assertIn(str(path), output)
 
     async def test_no_tracebacks_flag_suppresses_unexpected_tracebacks(self):
         buffer = StringIO()

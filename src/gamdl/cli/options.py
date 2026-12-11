@@ -309,6 +309,14 @@ class RipOptions:
             help="Suppress tracebacks for unexpected errors",
         ),
     ] = False
+    unavailable_log: Annotated[
+        str | None,
+        option(
+            "--unavailable-log",
+            type=str,
+            help="Append Apple Music links for tracks whose streams are unavailable",
+        ),
+    ] = None
     apple_auth_path: Annotated[
         str | None,
         option(

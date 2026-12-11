@@ -101,6 +101,8 @@ def fake_api():
     api.get_uploaded_video = AsyncMock(
         return_value={"data": [{"id": "2", "type": "uploaded-videos"}]}
     )
+    api.get_songs_by_isrc = AsyncMock(return_value={"data": []})
+    api.get_search_results = AsyncMock(return_value={"results": {}})
     return api
 
 
@@ -655,6 +657,453 @@ class ResolverTests(unittest.IsolatedAsyncioTestCase):
                     "https://example.test/br/song/nope/123"
                 )
             ]
+
+
+class UnmatchedLibraryCatalogTests(unittest.IsolatedAsyncioTestCase):
+    """ISRC fallbacks and public links for library items without catalog links."""
+
+    @staticmethod
+    def library_song(api, attributes=None, relationships=None):
+        metadata = {
+            "id": "i.upload",
+            "type": "library-songs",
+            "attributes": attributes or {},
+        }
+        if relationships is not None:
+            metadata["relationships"] = relationships
+        return Song.from_metadata(metadata, api=api)
+
+    @staticmethod
+    def playback(isrc=None):
+        assets = [{"flavor": "28:ctrp256", "URL": "https://example.test/a.m3u8"}]
+        if isrc is not None:
+            assets[0]["metadata"] = {"xid": f"Vendor:isrc:{isrc}"}
+        return {"songList": [{"assets": assets}]}
+
+    async def test_isrc_resolves_a_unique_catalog_match(self):
+        api = fake_api()
+        api.get_webplayback = AsyncMock(return_value=self.playback("QM8DG1400256"))
+        api.get_songs_by_isrc = AsyncMock(
+            return_value={
+                "data": [
+                    {
+                        "id": "6810961986",
+                        "type": "songs",
+                        "attributes": {
+                            "name": "4u",
+                            "artistName": "blackbear",
+                            "albumName": "deadroses",
+                            "durationInMillis": 158571,
+                        },
+                    }
+                ]
+            }
+        )
+        song = self.library_song(
+            api,
+            {
+                "name": "4u",
+                "artistName": "blackbear",
+                "albumName": "deadroses",
+                "durationInMillis": 158571,
+            },
+            relationships={"catalog": {"data": []}},
+        )
+        self.assertFalse(await song.is_uploaded())
+        self.assertEqual(await song._catalog_id(), "6810961986")
+        api.get_songs_by_isrc.assert_awaited_once_with("QM8DG1400256")
+
+    async def test_album_name_disambiguates_same_title_candidates(self):
+        api = fake_api()
+        api.get_webplayback = AsyncMock(return_value=self.playback("GBCTA0800201"))
+        api.get_songs_by_isrc = AsyncMock(
+            return_value={
+                "data": [
+                    {
+                        "id": "1",
+                        "attributes": {
+                            "name": "Crush",
+                            "artistName": "David Archuleta",
+                            "albumName": "David Archuleta (Deluxe)",
+                        },
+                    },
+                    {
+                        "id": "2",
+                        "attributes": {
+                            "name": "Crush",
+                            "artistName": "David Archuleta",
+                            "albumName": "David Archuleta",
+                        },
+                    },
+                    {
+                        "id": "3",
+                        "attributes": {
+                            "name": "Crush",
+                            "artistName": "David Archuleta",
+                            "albumName": "Crush - Single",
+                        },
+                    },
+                ]
+            }
+        )
+        song = self.library_song(
+            api,
+            {
+                "name": "Crush",
+                "artistName": "David Archuleta",
+                "albumName": "David Archuleta",
+            },
+            relationships={"catalog": {"data": []}},
+        )
+        self.assertEqual(await song._catalog_id(), "2")
+
+    async def test_duration_breaks_remaining_ties(self):
+        api = fake_api()
+        api.get_webplayback = AsyncMock(return_value=self.playback("GBCTA0800201"))
+        api.get_songs_by_isrc = AsyncMock(
+            return_value={
+                "data": [
+                    {
+                        "id": "1",
+                        "attributes": {
+                            "name": "Crush",
+                            "artistName": "David Archuleta",
+                            "albumName": "David Archuleta",
+                            "durationInMillis": 100000,
+                        },
+                    },
+                    {
+                        "id": "2",
+                        "attributes": {
+                            "name": "Crush",
+                            "artistName": "David Archuleta",
+                            "albumName": "David Archuleta",
+                            "durationInMillis": 213520,
+                        },
+                    },
+                ]
+            }
+        )
+        song = self.library_song(
+            api,
+            {
+                "name": "Crush",
+                "artistName": "David Archuleta",
+                "albumName": "David Archuleta",
+                "durationInMillis": 213520,
+            },
+            relationships={"catalog": {"data": []}},
+        )
+        self.assertEqual(await song._catalog_id(), "2")
+
+    async def test_ambiguous_matches_stay_unmatched(self):
+        api = fake_api()
+        api.get_webplayback = AsyncMock(return_value=self.playback("GBCTA0800201"))
+        api.get_songs_by_isrc = AsyncMock(
+            return_value={
+                "data": [
+                    {
+                        "id": "1",
+                        "attributes": {
+                            "name": "Crush",
+                            "artistName": "David Archuleta",
+                        },
+                    },
+                    {
+                        "id": "2",
+                        "attributes": {
+                            "name": "Crush",
+                            "artistName": "David Archuleta",
+                        },
+                    },
+                ]
+            }
+        )
+        song = self.library_song(
+            api,
+            {"name": "Crush", "artistName": "David Archuleta"},
+            relationships={"catalog": {"data": []}},
+        )
+        with self.assertRaises(GamdlMediaError):
+            await song._catalog_id()
+        self.assertTrue(await song.is_uploaded())
+
+    async def test_missing_isrc_metadata_stays_unmatched(self):
+        api = fake_api()
+        api.get_webplayback = AsyncMock(return_value=self.playback())
+        song = self.library_song(api, relationships={"catalog": {"data": []}})
+        with self.assertRaises(GamdlMediaError):
+            await song._catalog_id()
+        api.get_songs_by_isrc.assert_not_awaited()
+
+    async def test_album_wording_variants_rank_by_containment(self):
+        api = fake_api()
+        api.get_webplayback = AsyncMock(return_value=self.playback("USUM71410331"))
+        api.get_songs_by_isrc = AsyncMock(
+            return_value={
+                "data": [
+                    {
+                        "id": "1",
+                        "attributes": {
+                            "name": "It Was Always You",
+                            "artistName": "Maroon 5",
+                            "albumName": "Will Be Loved EP",
+                            "durationInMillis": 240000,
+                        },
+                    },
+                    {
+                        "id": "2",
+                        "attributes": {
+                            "name": "It Was Always You",
+                            "artistName": "Maroon 5",
+                            "albumName": "V",
+                            "durationInMillis": 240010,
+                        },
+                    },
+                    {
+                        "id": "3",
+                        "attributes": {
+                            "name": "It Was Always You",
+                            "artistName": "Maroon 5",
+                            "albumName": "V (Deluxe)",
+                            "durationInMillis": 240010,
+                        },
+                    },
+                ]
+            }
+        )
+        song = self.library_song(
+            api,
+            {
+                "name": "It Was Always You",
+                "artistName": "Maroon 5",
+                "albumName": "V (Deluxe Version)",
+                "durationInMillis": 240010,
+            },
+            relationships={"catalog": {"data": []}},
+        )
+        # "V (Deluxe)" contains the library wording; bare "V" ranks lower;
+        # the unrelated EP loses despite a near duration.
+        self.assertEqual(await song._catalog_id(), "3")
+
+    async def test_feat_order_and_unicode_artist_normalize(self):
+        api = fake_api()
+        api.get_webplayback = AsyncMock(return_value=self.playback("USAT21602480"))
+        api.get_songs_by_isrc = AsyncMock(
+            return_value={
+                "data": [
+                    {
+                        "id": "1146718353",
+                        "attributes": {
+                            "name": "Guwop (feat. Quavo, Offset & Young Scooter)",
+                            "artistName": "Young Thug",
+                            "albumName": "JEFFERY",
+                            "durationInMillis": 315972,
+                        },
+                    }
+                ]
+            }
+        )
+        song = self.library_song(
+            api,
+            {
+                "name": "Guwop (feat. Offset, Quavo & Young Scooter)",
+                "artistName": "Young Thug",
+                "albumName": "Workout 2025 Get In Shape",
+                "durationInMillis": 315972,
+            },
+            relationships={"catalog": {"data": []}},
+        )
+        # Featured-artist order differs between library and catalog.
+        self.assertEqual(await song._catalog_id(), "1146718353")
+
+    async def test_search_fallback_when_isrc_misses(self):
+        api = fake_api()
+        api.get_webplayback = AsyncMock(return_value=self.playback("USAT21602480"))
+        api.get_songs_by_isrc = AsyncMock(return_value={"data": []})
+        api.get_search_results = AsyncMock(
+            return_value={
+                "results": {
+                    "songs": {
+                        "data": [
+                            {
+                                "id": "1146718353",
+                                "attributes": {
+                                    "name": "Guwop (feat. Quavo, Offset & Young Scooter)",
+                                    "artistName": "Young Thug",
+                                    "albumName": "JEFFERY",
+                                    "durationInMillis": 315972,
+                                },
+                            }
+                        ]
+                    }
+                }
+            }
+        )
+        song = self.library_song(
+            api,
+            {
+                "name": "Guwop (feat. Offset, Quavo & Young Scooter)",
+                "artistName": "Young Thug",
+                "albumName": "Workout 2025 Get In Shape",
+                "durationInMillis": 315972,
+            },
+            relationships={"catalog": {"data": []}},
+        )
+        self.assertEqual(await song._catalog_id(), "1146718353")
+        # The query drops the parenthetical feature credit.
+        api.get_search_results.assert_awaited_once_with(
+            "Young Thug Guwop", types="songs", limit=25
+        )
+
+    async def test_search_errors_stay_unmatched(self):
+        api = fake_api()
+        api.get_webplayback = AsyncMock(return_value=self.playback())
+        api.get_search_results = AsyncMock(
+            side_effect=GamdlApiResponseError("search exploded")
+        )
+        song = self.library_song(api, relationships={"catalog": {"data": []}})
+        with self.assertRaises(GamdlMediaError):
+            await song._catalog_id()
+
+    async def test_unicode_artist_and_distant_duration_still_match(self):
+        api = fake_api()
+        api.get_webplayback = AsyncMock(return_value=self.playback("USJZ10900010"))
+        api.get_songs_by_isrc = AsyncMock(
+            return_value={
+                "data": [
+                    {
+                        "id": "1",
+                        "attributes": {
+                            "name": "Run This Town (feat. Rihanna & Kanye West)",
+                            "artistName": "JAŸ-Z",
+                            "albumName": "The Hits Collection, Vol. One",
+                            "durationInMillis": 268013,
+                        },
+                    },
+                    {
+                        "id": "2",
+                        "attributes": {
+                            "name": "Run This Town (feat. Rihanna & Kanye West)",
+                            "artistName": "JAŸ-Z",
+                            "albumName": "The Blueprint 3",
+                            "durationInMillis": 267520,
+                        },
+                    },
+                ]
+            }
+        )
+        song = self.library_song(
+            api,
+            {
+                "name": "Run This Town (feat. Rihanna & Kanye West)",
+                "artistName": "JAY-Z",
+                "albumName": "Run This Town (feat. Rihanna & Kanye West) - Single",
+                "durationInMillis": 274924,
+            },
+            relationships={"catalog": {"data": []}},
+        )
+        # No album evidence, but the ~7s duration gap is within tolerance;
+        # ties keep the first candidate Apple returned.
+        self.assertEqual(await song._catalog_id(), "1")
+
+    async def test_distant_match_without_evidence_stays_unmatched(self):
+        api = fake_api()
+        api.get_webplayback = AsyncMock(return_value=self.playback("USUM71410331"))
+        api.get_songs_by_isrc = AsyncMock(
+            return_value={
+                "data": [
+                    {
+                        "id": "1",
+                        "attributes": {
+                            "name": "It Was Always You",
+                            "artistName": "Maroon 5",
+                            "albumName": "Greatest Hits",
+                            "durationInMillis": 229010,
+                        },
+                    },
+                ]
+            }
+        )
+        api.get_search_results = AsyncMock(return_value={"results": {}})
+        song = self.library_song(
+            api,
+            {
+                "name": "It Was Always You",
+                "artistName": "Maroon 5",
+                "albumName": "V (Deluxe Version)",
+                "durationInMillis": 240010,
+            },
+            relationships={"catalog": {"data": []}},
+        )
+        # Unrelated album and an 11s duration gap: not the same recording.
+        with self.assertRaises(GamdlMediaError):
+            await song._catalog_id()
+
+    async def test_web_link_shapes(self):
+        api = fake_api()
+        song = Song.from_id("123", api=api)
+        self.assertEqual(
+            await song.web_link("us"), "https://music.apple.com/us/song/123"
+        )
+        video = MusicVideo.from_id("456", api=api)
+        self.assertEqual(
+            await video.web_link("us"), "https://music.apple.com/us/music-video/456"
+        )
+        uploaded = UploadedVideo.from_id("789", api=api)
+        self.assertEqual(
+            await uploaded.web_link("us"), "https://music.apple.com/us/post/789"
+        )
+
+    async def test_web_link_prefers_catalog_and_falls_back_to_library(self):
+        api = fake_api()
+        matched = self.library_song(
+            api, relationships={"catalog": {"data": [{"id": "555"}]}}
+        )
+        self.assertEqual(
+            await matched.web_link("br"), "https://music.apple.com/br/song/555"
+        )
+        api.get_webplayback = AsyncMock(return_value=self.playback())
+        api.get_songs_by_isrc = AsyncMock(return_value={"data": []})
+        unmatched = self.library_song(api, relationships={"catalog": {"data": []}})
+        # Unmatched items keep their library link: not browser-openable, but
+        # `gamdl rip` accepts it as a direct retry input.
+        self.assertEqual(
+            await unmatched.web_link("us"),
+            "https://music.apple.com/library/songs/i.upload",
+        )
+
+    async def test_fallback_only_runs_for_relationship_less_library_songs(self):
+        api = fake_api()
+        catalog_song = Song.from_id("1559885421", api=api)
+        self.assertEqual(await catalog_song._catalog_id(), "1559885421")
+        api.get_webplayback.assert_not_awaited()
+        api.get_songs_by_isrc.assert_not_awaited()
+        api.get_search_results.assert_not_awaited()
+
+        matched = self.library_song(
+            api, relationships={"catalog": {"data": [{"id": "555"}]}}
+        )
+        self.assertEqual(await matched._catalog_id(), "555")
+        api.get_webplayback.assert_not_awaited()
+        api.get_songs_by_isrc.assert_not_awaited()
+        api.get_search_results.assert_not_awaited()
+
+    async def test_failed_fallback_attempt_is_memoized(self):
+        api = fake_api()
+        api.get_webplayback = AsyncMock(return_value=self.playback("USAT21602480"))
+        api.get_songs_by_isrc = AsyncMock(return_value={"data": []})
+        api.get_search_results = AsyncMock(return_value={"results": {}})
+        song = self.library_song(
+            api,
+            {"name": "Nowhere Song", "artistName": "Nobody"},
+            relationships={"catalog": {"data": []}},
+        )
+        for _ in range(3):
+            with self.assertRaises(GamdlMediaError):
+                await song._catalog_id()
+        api.get_songs_by_isrc.assert_awaited_once_with("USAT21602480")
+        api.get_search_results.assert_awaited_once()
 
 
 if __name__ == "__main__":
