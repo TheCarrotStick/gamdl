@@ -136,6 +136,11 @@ class Song(Media):
         decrypt these deliveries.
         """
         attributes = (await self.get_metadata()).get("attributes") or {}
+        if not (attributes.get("name") or attributes.get("artistName")):
+            # Nothing to match on: skip the webplayback/search attempts
+            # entirely (callers such as lyrics-availability checks must not
+            # trigger network work for metadata-less records).
+            return None
         isrc = await self._asset_isrc()
         if isrc is not None:
             response = await self.api.get_songs_by_isrc(isrc)
