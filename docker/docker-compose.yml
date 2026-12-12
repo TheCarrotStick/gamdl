@@ -1,0 +1,84 @@
+# Gamdl container.
+#
+# Everyday use (from this docker/ directory):
+#   ./gamdl-daily.sh                 # logged, lock-retrying daily run
+#   docker compose run --rm gamdl    # rip the mounted playlist list now
+#   docker compose run --rm gamdl auth   # interactive Apple sign-in (TTY)
+#   docker compose run --rm gamdl rip <url-or-file> [options]
+#   docker compose run --rm gamdl organize --dry-run --directory /music
+#
+# Paths come from docker/.env (see .env.example):
+#   GAMDL_CONFIG_DIR   persistent state (apple-auth.json, config.yml,
+#                      media.sqlite3 indexes — they MUST persist)
+#   GAMDL_PLAYLISTS_DIR  directory holding playlists.txt
+#   GAMDL_OUTPUT_DIR   music root (MUSIC_ROOT), e.g. /mnt/e/gamdl (E:\gamdl)
+#                      or /mnt/z/Media/Music (Z: SMB share as mounted in WSL)
+#   GAMDL_UID/GAMDL_GID  host user ids so bind mounts are writable
+#
+# ONE authenticated process at a time: gamdl takes ~/.gamdl/apple-auth.json.lock
+# with timeout=0 (fail-fast). The container keeps its OWN state volume
+# (GAMDL_CONFIG_DIR) so it never fights the host-side lock; see
+# README-docker.md "Single-process rule".
+
+services:
+  gamdl:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      args:
+        UID: ${GAMDL_UID:-1000}
+        GID: ${GAMDL_GID:-1000}
+    image: gamdl-local:latest
+    # Run as the host user (must match volume ownership).
+    user: "${GAMDL_UID:-1000}:${GAMDL_GID:-1000}"
+    environment:
+      # gamdl resolves ~/.gamdl/* under $HOME -> /config/.gamdl/*
+      HOME: /config
+    volumes:
+      - ${GAMDL_CONFIG_DIR:-./config}:/config
+      - ${GAMDL_PLAYLISTS_DIR:-./playlists}:/playlists:ro
+      - ${GAMDL_OUTPUT_DIR:-/mnt/e/gamdl}:/music
+    # Default daily command: unattended rip of the mounted playlist list.
+    # Playlist tracks auto-select without a terminal (PLAYLIST_TRACKS is in
+    # DEFAULT_AUTO_SELECT); --no-progress keeps logs plain. --codec-dirs
+    # routes each track into the Lossless/Lossy/Atmos subdir of /music that
+    # matches its delivered codec; --save-playlist writes an M3U8 per
+    # playlist under /music/Playlists/<playlist-artist>/. The SQLite media
+    # index is on by default and lives in /config/.gamdl/media.sqlite3, so
+    # already-downloaded tracks are skipped on later runs.
+    command:
+      - rip
+      - /playlists/playlists.txt
+      - --no-progress
+      - --output-dir
+      - /music
+      - --save-metadata
+      - --codec-dirs
+      - --save-playlist
+      - --unavailable-log
+      - /config/unavailable-links.log
+
+    # Single-run library routing (replaces the old 3-run/3-DB workaround):
+    # --codec-dirs puts every track under /music/{Lossless,Lossy,Atmos} by
+    # the codec actually delivered, so ONE output root and ONE SQLite DB
+    # suffice — MediaDatabase paths are root-relative under --output-dir
+    # (the codec dir is part of each relative path).
+    #
+    # Both new flags are boolean pairs, so a run can opt out by passing a
+    # full replacement command (compose run / gamdl-daily.sh extra args
+    # REPLACE this default command):
+    #   docker compose run --rm gamdl rip /playlists/playlists.txt \
+    #     --output-dir /music --no-codec-dirs --no-save-playlist --no-progress
+    #
+    # Per-run --database-path is still available for genuinely separate
+    # roots (e.g. a throwaway test dir); do NOT pair it with subdirs of
+    # /music — the single default DB already covers codec-dirs routing:
+    #   docker compose run --rm gamdl rip <url> --output-dir /tmp/test \
+    #     --database-path /config/.gamdl/media-test.sqlite3
+    #
+    # Atmos-only variant (exact --song-codec mode; tracks without an Atmos
+    # stream count as "unavailable" and are logged — the run then exits 1,
+    # which is expected, see README "Atmos pulls"):
+    #   docker compose run --rm gamdl rip /playlists/playlists.txt \
+    #     --output-dir /music --codec-dirs --song-codec atmos \
+    #     --unavailable-log /config/unavailable-atmos.log --no-progress

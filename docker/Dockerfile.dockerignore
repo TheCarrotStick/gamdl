@@ -1,0 +1,16 @@
+# Build-context allowlist (BuildKit reads <dockerfile>.dockerignore).
+# Keeps the context small: excludes .git, native/target (~400 MB of cargo
+# artifacts), .venv, tests and the untracked report CSV/JSON/log clutter in
+# the repository root. Everything the build needs is explicitly allowed.
+*
+!LICENSE
+!README.md
+!pyproject.toml
+!uv.lock
+!build_support
+!src
+!vendor
+!native
+native/target
+**/__pycache__
+**/*.pyc
