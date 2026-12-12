@@ -90,6 +90,16 @@ class RipOptions:
         str | None,
         option("--output-dir", help="Destination root (prompts if unset)"),
     ] = None
+    codec_dirs: Annotated[
+        bool,
+        option(
+            "--codec-dirs/--no-codec-dirs",
+            help=(
+                "Store songs under Lossless/Lossy/Atmos subdirectories of the "
+                "output root, based on the codec actually delivered"
+            ),
+        ),
+    ] = False
     temp_path: Annotated[
         str | None,
         option("--temp-path", help="Working directory for disk-backed downloads"),

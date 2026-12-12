@@ -229,6 +229,7 @@ def _formatter(options: RipOptions) -> PathFormatter:
         no_album_file_template=options.no_album_file_template,
         playlist_file_template=options.playlist_file_template,
         truncate=options.truncate,
+        codec_dirs=options.codec_dirs,
     )
 
 

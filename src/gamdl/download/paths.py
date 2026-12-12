@@ -13,6 +13,7 @@ from string import Formatter
 from typing import TYPE_CHECKING
 
 from gamdl import _native
+from gamdl.media.song.enums import SongCodec
 
 if TYPE_CHECKING:
     from gamdl.media import Media
@@ -22,6 +23,39 @@ if TYPE_CHECKING:
 
 
 _INVALID = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f]')
+
+# Library classes for ``--codec-dirs``: Atmos keeps its own directory, every
+# other lossless codec is Lossless, and every lossy codec (including AC-3)
+# is Lossy. The values are fixed, safe directory names.
+CODEC_CLASS_DIRS: dict[SongCodec, str] = {
+    SongCodec.ATMOS: "Atmos",
+    SongCodec.ALAC: "Lossless",
+    SongCodec.ALAC_LOSSLESS: "Lossless",
+    SongCodec.ALAC_HIRES: "Lossless",
+    SongCodec.AAC: "Lossy",
+    SongCodec.AAC_HE: "Lossy",
+    SongCodec.AAC_BINAURAL: "Lossy",
+    SongCodec.AAC_DOWNMIX: "Lossy",
+    SongCodec.AAC_HE_BINAURAL: "Lossy",
+    SongCodec.AAC_HE_DOWNMIX: "Lossy",
+    SongCodec.AAC_WEB: "Lossy",
+    SongCodec.AAC_HE_WEB: "Lossy",
+    SongCodec.AC3: "Lossy",
+}
+
+
+def codec_class_dir(codec: SongCodec | str | None) -> str | None:
+    """Map one delivered song codec to its codec-class directory name.
+
+    Returns None for missing or unrecognized codecs so callers leave the
+    file unrouted instead of guessing a class.
+    """
+    if codec is None:
+        return None
+    try:
+        return CODEC_CLASS_DIRS[SongCodec(codec)]
+    except ValueError:
+        return None
 
 
 @dataclass(frozen=True)
@@ -78,8 +112,11 @@ class PathFormatter:
     catalog title like '...Baby One More Time' cannot create hidden Unix files
     or directories. Output paths
     always stay beneath ``output_dir`` (template values never create folders).
-    ``get_*_path`` only formats names; ``resolve_*_path`` inspects occupancy
-    without changing the filesystem.
+    With ``codec_dirs`` enabled, ``get_media_path`` additionally places songs
+    whose delivered codec is known into a fixed Lossless/Lossy/Atmos
+    subdirectory directly beneath ``output_dir``. ``get_*_path`` only formats
+    names; ``resolve_*_path`` inspects occupancy without changing the
+    filesystem.
     """
 
     def __init__(
@@ -95,9 +132,12 @@ class PathFormatter:
         no_album_file_template: str = "{title}",
         playlist_file_template: str = "{playlist_title}",
         truncate: int | None = None,
+        codec_dirs: bool = False,
     ) -> None:
         if truncate is not None and (type(truncate) is not int or truncate < 1):
             raise ValueError("truncate must be a positive integer or None")
+        if type(codec_dirs) is not bool:
+            raise ValueError("codec_dirs must be a boolean")
         self.output_dir = Path(output_dir)
         self.album_folder_template = album_folder_template
         self.compilation_folder_template = compilation_folder_template
@@ -108,6 +148,7 @@ class PathFormatter:
         self.no_album_file_template = no_album_file_template
         self.playlist_file_template = playlist_file_template
         self.truncate = truncate
+        self.codec_dirs = codec_dirs
 
     @staticmethod
     def _render(template: str, values: dict[str, object]) -> str:
@@ -156,6 +197,7 @@ class PathFormatter:
         file_template: str,
         fields: dict[str, object],
         extension: str,
+        prefix: tuple[str, ...] = (),
     ) -> Path:
         if not extension.startswith(".") or "/" in extension or "\\" in extension:
             raise ValueError("Invalid file extension")
@@ -179,7 +221,7 @@ class PathFormatter:
                         extension=extension if file_part else "",
                     )
                 )
-        return self.output_dir.joinpath(*parts)
+        return self.output_dir.joinpath(*prefix, *parts)
 
     @staticmethod
     def _fields(tags: Tags, playlist: PlaylistTags | None) -> dict[str, object]:
@@ -224,8 +266,16 @@ class PathFormatter:
         *,
         extension: str,
         playlist: PlaylistTags | None = None,
+        codec: SongCodec | str | None = None,
     ) -> Path:
-        """Format an output media path using legacy folder/file decisions."""
+        """Format an output media path using legacy folder/file decisions.
+
+        When ``codec_dirs`` is enabled and ``codec`` names a recognized song
+        codec, the path additionally starts with that codec's fixed
+        Lossless/Lossy/Atmos directory beneath ``output_dir``. Missing or
+        unrecognized codecs never route, and the flag off keeps every path
+        byte-for-byte as before.
+        """
         if tags.album:
             folder = (
                 self.compilation_folder_template
@@ -240,7 +290,14 @@ class PathFormatter:
         else:
             folder = self.no_album_folder_template
             file = self.no_album_file_template
-        return self._path(folder, file, self._fields(tags, playlist), extension)
+        prefix: tuple[str, ...] = ()
+        if self.codec_dirs and codec is not None:
+            name = codec_class_dir(codec)
+            if name is not None:
+                prefix = (name,)
+        return self._path(
+            folder, file, self._fields(tags, playlist), extension, prefix=prefix
+        )
 
     @staticmethod
     def numbered_video_path(path: Path, index: int) -> Path:
