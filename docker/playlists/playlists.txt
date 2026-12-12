@@ -1,0 +1,15 @@
+# One Apple Music input per line for `gamdl rip`.
+# Lines starting with # and blank lines are ignored (input_urls.py).
+#
+# Accepted inputs:
+#   - Catalog playlist:   https://music.apple.com/<store>/playlist/<slug>/pl.<32-hex-id>
+#   - Your library playlist (needs your Apple Music subscription + auth):
+#                         https://music.apple.com/<store>/library/playlist/<slug>/pl.u-<id>
+#   - Album / song / music-video / uploaded-video URLs (same host)
+#   - ISRC:               isrc:USUM71703085
+#
+# Tip: keep the list small-ish; every playlist is fully ripped on each run,
+# but already-downloaded tracks are skipped via /config/.gamdl/media.sqlite3.
+#
+# Example (uncomment and replace with a real playlist):
+# https://music.apple.com/us/library/playlist/my-morning-mix/pl.u-XXXXXXX

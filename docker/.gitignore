@@ -1,0 +1,5 @@
+# Local state — never commit credentials, databases or logs.
+config/
+logs/
+.env
+*.log
