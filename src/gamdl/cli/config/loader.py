@@ -416,6 +416,7 @@ def click_default_map(config: AppConfig) -> dict[str, Any]:
         "widevine_device_path": a.widevine_device_path,
         "playready_device_path": a.playready_device_path,
         "output_dir": o.directory,
+        "codec_dirs": o.codec_dirs,
         "temp_path": o.temp_path,
         "music_video_container": o.music_video_container,
         "overwrite": d.overwrite,

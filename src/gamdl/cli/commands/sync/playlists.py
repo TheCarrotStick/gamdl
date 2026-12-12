@@ -152,6 +152,7 @@ def _formatter(root: Path, output) -> PathFormatter:
         no_album_file_template=output.no_album_file_template,
         playlist_file_template=output.playlist_file_template,
         truncate=output.truncate,
+        codec_dirs=output.codec_dirs,
     )
 
 

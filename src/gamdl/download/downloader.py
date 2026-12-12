@@ -1267,17 +1267,27 @@ class Downloader:
             if self.path_formatter is None:
                 raise ValueError("output is required without a PathFormatter")
             song_tag_codec = None
+            route_codec = None
             if isinstance(media, Song) and not uploaded_song:
                 # In mixed-priority or interactive mode, the actual selected
                 # codec determines whether tags come from Store or web playback.
                 # Reuse this selected stream during download; do not prompt or
                 # fetch a second stream once the output path is determined.
+                # Codec-routed output needs the same early selection: a
+                # priority list can fall back to another codec class and the
+                # virtual "alac" preference resolves to a concrete tier, so
+                # only the delivered stream names the routed directory.
                 priority_codecs = (
                     tuple(SongCodec(item) for item in codec_priority)
                     if codec_priority is not None
                     else ()
                 )
-                if ask or len({item.is_web for item in priority_codecs}) > 1:
+                routes_by_codec = self.path_formatter.codec_dirs
+                if (
+                    ask
+                    or routes_by_codec
+                    or len({item.is_web for item in priority_codecs}) > 1
+                ):
                     with self._stage(
                         event_callback, media.id, DownloadStage.FETCHING_STREAMS
                     ):
@@ -1289,6 +1299,8 @@ class Downloader:
                             client=self.client,
                         )
                     song_tag_codec = selected_song_stream.codec
+                    if routes_by_codec:
+                        route_codec = selected_song_stream.codec
                 else:
                     song_tag_codec = (
                         SongCodec(codec)
@@ -1310,7 +1322,11 @@ class Downloader:
                 else video_extension
             )
             destination = self.path_formatter.get_media_path(
-                media, tags, extension=extension, playlist=playlist_tags
+                media,
+                tags,
+                extension=extension,
+                playlist=playlist_tags,
+                codec=route_codec,
             )
             if isinstance(media, (MusicVideo, UploadedVideo)):
                 generated_video_path = destination

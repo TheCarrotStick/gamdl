@@ -13,6 +13,9 @@
   works too.
 - **Sign out from Gamdl** with `gamdl auth --logout`. This removes the saved login
   from your computer without signing you out on other devices.
+- **Split downloads by codec class.** `--codec-dirs` (or `output.codec_dirs`)
+  stores songs under fixed `Lossless`, `Lossy` and `Atmos` subdirectories of
+  the output directory, based on the codec actually delivered for each track.
 - **Keep your existing settings.** Gamdl updates your configuration automatically
   and saves a backup before making changes.
 - Update the built-in Apple Account client to apple-auth 0.1.5, including fixes

@@ -613,6 +613,21 @@ The default is `null`, which prompts for a folder on first download and saves yo
 
 Use `--output-dir PATH` to bypass the prompt and override the destination for a command, or set `output.directory` directly in YAML. Non-interactive downloads require one of these explicit paths. `output.temp_path` / `--temp-path` optionally selects a working directory for temporary download files.
 
+#### Codec Directories (`output.codec_dirs` / `--codec-dirs`)
+
+**Default:** `false`. When enabled, songs are stored under fixed `Lossless`, `Lossy`, and `Atmos` subdirectories directly beneath the output directory, chosen from the codec actually delivered for each track. ALAC tiers route to `Lossless`, Atmos to `Atmos`, and every other codec (including AC-3 and web-playback AAC) to `Lossy`.
+
+```yaml
+output:
+  codec_dirs: true
+```
+
+```bash
+gamdl rip "<album URL>" --codec-dirs --song-codec-priority atmos,alac,aac
+```
+
+Routing uses the selected stream's codec, so a priority list that falls back to a lower codec class (for example `atmos,alac,aac`) and the generic `alac` preference each land in the directory of what was actually delivered. The SQLite index keeps storing paths relative to the output directory, now including the codec directory. Music videos, uploaded videos, unmatched library uploads, and lyrics-only output are never routed and keep the normal template paths.
+
 #### Filename Templates (`output.*_template` / matching CLI options)
 
 Configure album, compilation, no-album, playlist, and filename templates. Each has a corresponding CLI flag, such as `--album-folder-template` or `--single-disc-file-template`.
