@@ -1,11 +1,11 @@
 name: CI
 
 on:
-  # Tag-only CI (fleet policy): release tags + manual dispatch only — a push
-  # to any branch triggers nothing. The local gate is the working gate.
-  push:
-    tags: ['v*']
-  workflow_dispatch:
+  # Release-only CI (fleet policy + owner directive 2026-12-11): tests run
+  # when a GitHub Release or pre-release is published — never on branch
+  # pushes, never on a bare tag push. The local gate is the working gate.
+  release:
+    types: [published, prerelease]
 
 permissions:
   contents: read
