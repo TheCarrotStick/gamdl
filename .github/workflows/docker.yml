@@ -1,12 +1,13 @@
 name: Docker image
 
-# Tag-only CI (fleet policy): the image builds on v* release tags (and manual
-# dispatch) — never on branch pushes. The local gate is the working gate;
-# tags are the release path. Compose references ghcr.io/margeyshah/gamdl:latest.
+# Release-only CI (fleet policy + owner directive 2026-12-11): the image
+# builds when a GitHub Release or pre-release is published — never on branch
+# pushes, never on a bare tag push. The local gate is the working gate; a
+# release (or pre-release, for testing) is the only build path.
+# Compose references ghcr.io/margeyshah/gamdl:latest.
 on:
-  push:
-    tags: ['v*']
-  workflow_dispatch:
+  release:
+    types: [published, prerelease]
 
 permissions:
   contents: read
@@ -48,8 +49,7 @@ jobs:
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
-            type=raw,value=dev,enable=${{ github.event_name == 'workflow_dispatch' }}
+            type=raw,value=latest
 
       - name: Build and push
         uses: docker/build-push-action@v6
