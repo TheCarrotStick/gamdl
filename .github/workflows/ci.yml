@@ -1,8 +1,11 @@
 name: CI
 
 on:
+  # Tag-only CI (fleet policy): release tags + manual dispatch only — a push
+  # to any branch triggers nothing. The local gate is the working gate.
   push:
-  pull_request:
+    tags: ['v*']
+  workflow_dispatch:
 
 permissions:
   contents: read
