@@ -1,5 +1,22 @@
 # Changelog
 
+## 5.1.0 — 2026-12-17
+
+- **Library tooling folded into the package.** New `gamdl.librarysync`
+  package (10 modules) replaces the external cloudtools scripts: session,
+  inventory (rich + `album_map` + `album_tracks` + `check_gone`),
+  cloud_add, cloud_delete (canary + throttled batch, cascade preflight),
+  karaoke sync, playlist export, catalog_search, lyrics_audit and hygiene
+  (scope/lyrics/sidecar/timing audits, owner-rule sidecar removal).
+- **Sidecar hygiene follows the owner rule:** every `.lrc` sidecar whose
+  sibling media carries embedded lyrics is a removal candidate — no
+  language or format exclusions; siblings without an embed (or orphan
+  sidecars) are kept.
+- **Repository moved to TheCarrotStick/gamdl** (public fork of
+  glomatico/gamdl). Container images now publish to
+  `ghcr.io/thecarrotstick/gamdl`; the PyPI publish workflow is dropped —
+  the fork does not own the PyPI package name.
+
 ## 5.0.0 — 2026-12-12
 
 - **Wrapper is no longer needed.** Gamdl now handles Apple Account sign-in and
