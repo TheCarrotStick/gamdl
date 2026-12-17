@@ -4,7 +4,9 @@ name: Docker image
 # builds when a GitHub Release or pre-release is published — never on branch
 # pushes, never on a bare tag push. The local gate is the working gate; a
 # release (or pre-release, for testing) is the only build path.
-# Compose references ghcr.io/margeyshah/gamdl:latest.
+# Compose references ghcr.io/thecarrotstick/gamdl:latest (repo moved from
+# MargeyShah/gamdl to TheCarrotStick/gamdl on 2026-12-17; ghcr namespaces are
+# lowercase, hence thecarrotstick).
 on:
   release:
     types: [published, prerelease]
@@ -19,7 +21,7 @@ concurrency:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_NAME: margeyshah/gamdl
+  IMAGE_NAME: thecarrotstick/gamdl
 
 jobs:
   docker:
@@ -38,7 +40,7 @@ jobs:
         uses: docker/login-action@v3
         with:
           registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
+          username: ${{ github.repository_owner }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Extract metadata (tags, labels)
