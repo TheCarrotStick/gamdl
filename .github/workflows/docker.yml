@@ -1,12 +1,9 @@
-name: Docker image
+name: Container
 
-# Release-only CI (fleet policy + owner directive 2026-12-11): the image
-# builds when a GitHub Release or pre-release is published — never on branch
-# pushes, never on a bare tag push. The local gate is the working gate; a
-# release (or pre-release, for testing) is the only build path.
-# Compose references ghcr.io/thecarrotstick/gamdl:latest (repo moved from
-# MargeyShah/gamdl to TheCarrotStick/gamdl on 2026-12-17; ghcr namespaces are
-# lowercase, hence thecarrotstick).
+# Release-only CI (fleet policy): the image builds when a GitHub Release or
+# pre-release is published — never on branch pushes, never on a bare tag
+# push. The local gate is the working gate; a release (or pre-release, for
+# testing) is the only build path. Image: ghcr.io/thecarrotstick/gamdl.
 on:
   release:
     types: [published, prerelease]
@@ -25,7 +22,7 @@ env:
 
 jobs:
   docker:
-    name: Build & push image
+    name: Build & push
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
