@@ -441,6 +441,7 @@ def click_default_map(config: AppConfig) -> dict[str, Any]:
         "date_tag_template": o.date_tag_template,
         "save_playlist": o.save_playlist,
         "fail_fast": d.fail_fast,
+        "prefer_explicit": d.prefer_explicit,
         "artist_auto_select": tuple(d.artist_auto_select),
         "library_auto_select": tuple(d.library_auto_select),
         "album_folder_template": o.album_folder_template,

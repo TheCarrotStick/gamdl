@@ -40,6 +40,7 @@ class DownloadConfig:
     max_height: int = 1080
     uploaded_video_quality: str | None = None
     fail_fast: bool = False
+    prefer_explicit: bool = True
     artist_auto_select: list[str] = field(default_factory=list)
     library_auto_select: list[str] = field(default_factory=list)
 

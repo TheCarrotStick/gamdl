@@ -15,6 +15,7 @@ from .exceptions import (
     StreamNotAvailableError,
     UnsupportedMediaError,
 )
+from .explicit import ExplicitTwinResolver
 from .models import (
     ArtistBrowseRequest,
     ArtistBrowseResult,
@@ -91,6 +92,7 @@ __all__ = [
     "CoverCache",
     "CoverFormat",
     "DEFAULT_AUTO_SELECT",
+    "ExplicitTwinResolver",
     "GamdlMediaError",
     "MediaNotFoundError",
     "MediaNotStreamableError",

@@ -25,6 +25,7 @@ from gamdl.download import (
 from gamdl.download.events import DownloadStage, EventState
 from gamdl.exceptions import GamdlError
 from gamdl.media import (
+    ExplicitTwinResolver,
     MediaNotFoundError,
     MediaNotStreamableError,
     MediaResolver,
@@ -409,6 +410,12 @@ async def run_rip(options: RipOptions) -> int:
                     library_auto_select=bool(library_values),
                     selector=choose_media,
                 )
+                # Clean registrations deliver censored audio; when enabled,
+                # each discovered clean song is swapped for its explicit
+                # catalog twin before the download unit is created.
+                twin_resolver = (
+                    ExplicitTwinResolver(api) if options.prefer_explicit else None
+                )
 
                 async def process(occurrence: int, media, title: str) -> None:
                     try:
@@ -757,6 +764,7 @@ async def run_rip(options: RipOptions) -> int:
                                     title = f"Track {found}"
                                     # Catalog/playlist iterators supply metadata;
                                     # avoid an extra request just to print titles.
+                                    meta = None
                                     try:
                                         meta = await media.get_metadata()
                                         title = (
@@ -765,6 +773,27 @@ async def run_rip(options: RipOptions) -> int:
                                         )
                                     except GamdlError:
                                         pass
+                                    if twin_resolver is not None and isinstance(
+                                        media, Song
+                                    ):
+                                        # Swap a clean registration for its
+                                        # explicit twin before the download
+                                        # unit is created. Resolution is
+                                        # best-effort: failures and misses
+                                        # keep the original registration.
+                                        twin_id = await twin_resolver.resolve(
+                                            media, meta
+                                        )
+                                        if twin_id is not None and twin_id != media.id:
+                                            twin = Song.from_id(
+                                                twin_id,
+                                                api=api,
+                                                cover_cache=resolver.cover_cache,
+                                            )
+                                            # Keep collection attribution
+                                            # (playlist M3U, database source).
+                                            twin.source = media.source
+                                            media = twin
 
                                     if (
                                         isinstance(media, MusicVideo)

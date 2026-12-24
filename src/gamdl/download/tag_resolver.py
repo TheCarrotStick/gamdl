@@ -221,6 +221,16 @@ class TagResolver:
         tags = Tags.from_asset_metadata(
             _playback_asset(playback, track_id=song.id if source == "store" else None)
         )
+        if tags.explicit:
+            # Playback assets describe the master recording, not this
+            # registration: a clean registration can deliver censored
+            # audio while its asset still flags explicit. Trust the
+            # catalog's content rating when the record carries one.
+            # ``rating`` mirrors the same asset flag into the file's
+            # rtng atom, so both are corrected together.
+            attrs = (await song.get_metadata()).get("attributes")
+            if isinstance(attrs, dict) and attrs.get("contentRating") == "clean":
+                tags = replace(tags, explicit=False, rating=0)
         # Song tags come only from playback metadata. The optional album-date
         # override is the *sole* reason to query iTunes for a song.
         if not self.use_album_date or tags.album_id is None:

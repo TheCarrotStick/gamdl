@@ -293,6 +293,16 @@ class RipOptions:
     fail_fast: Annotated[
         bool, option("--fail-fast", is_flag=True, help="Stop after a media error")
     ] = False
+    prefer_explicit: Annotated[
+        bool,
+        option(
+            "--prefer-explicit/--no-prefer-explicit",
+            help=(
+                "Swap clean song registrations for their explicit catalog "
+                "twin when one exists"
+            ),
+        ),
+    ] = True
     database: Annotated[
         bool, option("--database/--no-database", help="Use the SQLite media index")
     ] = True
